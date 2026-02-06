@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>鑑定快速複製工具</title>
+    <!-- 
+    【使用說明】
+    1. 開啟方式：使用任何現代瀏覽器直接開啟此 HTML 檔案。
+    2. 下載備份：在管理頁面下方，點擊「下載備份檔 (JSON)」可將所有資料存成一個檔案。
+    3. 匯入備份：更換設備或瀏覽器時，使用「匯入備份 (合併)」選擇 JSON 檔。
+    4. 檢視完整資訊：
+       - 備註：點擊備註區域可展開完整文字。
+       - 多圖：點擊主縮圖開啟瀏覽器，可左右切換照片。
+    5. 窄欄優化：預設佈局適合與試算表左右分割使用。
+    -->
+    <style>
+        :root {
+            --primary: #343434;
+            --primary-hover: #4a4a4a;
+            --accent: #2e7d32;
+            --bg: #f5f5f5;
+            --card-bg: #ffffff;
+            --text: #212121;
+            --text-sec: #666666;
+            --danger: #d32f2f;
+            --radius: 8px;
+            --shadow: 0 2px 4px rgba(0,0,0,0.1);
+            --border: #dddddd;
+        }
+
+        * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang TC", "Microsoft JhengHei", sans-serif; }
+        body { background-color: var(--bg); color: var(--text); margin: 0; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+
+        /* Navbar */
+        nav {
+            background-color: var(--primary);
+            display: flex;
+            padding: 0 10px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+            flex-shrink: 0;
+            z-index: 100;
+        }
+        .nav-btn {
+            background: none;
+            border: none;
+            color: rgba(255,255,255,0.7);
+            padding: 14px 18px;
+            cursor: pointer;
+            font-size: 1rem;
+            border-bottom: 4px solid transparent;
+            transition: 0.2s;
+        }
+        .nav-btn.active {
+            color: #fff;
+            border-bottom-color: #fff;
+            font-weight: bold;
+        }
+
+        /* Main Scroll Area */
+        main { flex-grow: 1; overflow-y: auto; padding: 12px; }
+        .section { display: none; }
+        .section.active { display: block; }
+
+        /* Tools Bar */
+        .tools { display: flex; gap: 8px; margin-bottom: 12px; align-items: center; }
+        .search-box {
+            flex-grow: 1; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 0.95rem;
+            box-shadow: inset 0 1px 2px rgba(0,0,0,0.05);
+        }
+        .toggle-btn {
+            padding: 10px 15px; background: #fff; border: 1px solid var(--border); border-radius: var(--radius);
+            cursor: pointer; font-size: 0.9rem; white-space: nowrap; transition: 0.2s;
+        }
+        .toggle-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+
+        /* Species Grid & Cards */
+        .species-list { display: grid; grid-template-columns: 1fr; gap: 12px; }
+        @media (min-width: 600px) { .species-list { grid-template-columns: 1fr 1fr; } }
+
+        .item-card {
+            background: var(--card-bg); border-radius: var(--radius); box-shadow: var(--shadow);
+            overflow: hidden; display: flex; flex-direction: column; border-top: 1px solid #eee;
+        }
+
+        .card-body { display: flex; padding: 10px; gap: 12px; align-items: flex-start; }
+        .thumb-container { position: relative; flex-shrink: 0; }
+        .item-thumb {
+            width: 85px; height: 85px; border-radius: 6px; object-fit: cover;
+            cursor: pointer; background: #eee; border: 1px solid #eee;
+        }
+        .img-count {
+            position: absolute; bottom: 4px; right: 4px; background: rgba(0,0,0,0.6);
+            color: #fff; font-size: 0.7rem; padding: 2px 5px; border-radius: 4px; pointer-events: none;
+        }
+
+        .item-info { flex-grow: 1; min-width: 0; }
+        .sci-name {
+            font-size: 1.15rem; font-weight: bold; font-style: italic; color: #1a237e;
+            margin: 0; line-height: 1.3; cursor: pointer; word-break: break-all;
+        }
+        .note-preview {
+            font-size: 0.85rem; color: var(--text-sec); margin-top: 6px;
+            line-height: 1.4; cursor: pointer; overflow: hidden;
+            display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+        }
+        .note-preview.expanded { -webkit-line-clamp: unset; display: block; }
+
+        /* Copy Button (Unified color #343434) */
+        .copy-btn {
+            width: 100%; padding: 14px; background: var(--primary); color: #fff;
+            border: none; font-weight: bold; font-size: 1.05rem; cursor: pointer;
+            display: flex; align-items: center; justify-content: center; gap: 8px;
+            transition: background-color 0.2s, transform 0.1s;
+        }
+        .copy-btn:hover { background: var(--primary-hover); box-shadow: 0 2px 8px rgba(0,0,0,0.2); }
+        .copy-btn:active { transform: scale(0.98); background: #222; }
+
+        /* Dense Mode Style */
+        .dense-mode .item-card { box-shadow: none; border: 1px solid #eee; }
+        .dense-mode .card-body { padding: 6px 10px; gap: 8px; }
+        .dense-mode .item-thumb { width: 50px; height: 50px; }
+        .dense-mode .sci-name { font-size: 1rem; }
+        .dense-mode .note-preview { display: none; }
+        .dense-mode .copy-btn { padding: 10px; font-size: 0.9rem; }
+
+        /* Form & Admin Table */
+        .card { background: #fff; padding: 18px; border-radius: var(--radius); box-shadow: var(--shadow); margin-bottom: 15px; }
+        .form-group { margin-bottom: 14px; }
+        .form-group label { display: block; font-size: 0.9rem; font-weight: bold; margin-bottom: 6px; color: var(--text-sec); }
+        .form-group input, .form-group textarea {
+            width: 100%; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 1rem;
+        }
+        .btn { padding: 10px 20px; border-radius: var(--radius); border: none; cursor: pointer; font-size: 0.95rem; font-weight: bold; transition: 0.2s; }
+        .btn-primary { background: var(--primary); color: #fff; }
+        .btn-primary:hover { background: var(--primary-hover); }
+        .btn-danger { background: var(--danger); color: #fff; }
+        .btn-danger:hover { filter: brightness(1.1); }
+        .btn-outline { background: transparent; border: 1px solid var(--border); color: var(--text-sec); }
+        .btn-outline:hover { background: #f9f9f9; }
+
+        .admin-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+        .admin-table th { background: #f9f9f9; padding: 12px 8px; text-align: left; color: var(--text-sec); border-bottom: 2px solid #eee; }
+        .admin-table td { padding: 10px 8px; border-bottom: 1px solid #eee; }
+        .admin-table img { width: 40px; height: 40px; object-fit: cover; border-radius: 4px; }
+
+        /* Help Section (Subtle) */
+        .help-box { margin-top: 15px; border-top: 1px solid #eee; padding-top: 10px; }
+        .help-box summary { cursor: pointer; font-size: 0.8rem; color: #999; list-style: none; }
+        .help-box summary::-webkit-details-marker { display: none; }
+        .help-box .content { padding: 10px 0; font-size: 0.8rem; color: #777; line-height: 1.6; }
+        .help-box ul { padding-left: 18px; margin: 5px 0; }
+
+        /* Lightbox Dialog */
+        dialog { border: none; border-radius: 12px; padding: 0; max-width: 95vw; background: transparent; box-shadow: none; overflow: visible; }
+        dialog::backdrop { background: rgba(0,0,0,0.9); }
+        .gallery-container { position: relative; background: #000; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 40px 10px; border-radius: 12px; }
+        .gallery-img { max-width: 100%; max-height: 75vh; border-radius: 4px; }
+        .gallery-nav {
+            position: absolute; top: 50%; width: 100%; display: flex; justify-content: space-between;
+            padding: 0 10px; transform: translateY(-50%); pointer-events: none;
+        }
+        .nav-circ {
+            width: 44px; height: 44px; background: rgba(255,255,255,0.2); color: #fff;
+            border-radius: 50%; display: flex; align-items: center; justify-content: center;
+            cursor: pointer; border: none; font-size: 20px; pointer-events: auto;
+        }
+        .nav-circ:hover { background: rgba(255,255,255,0.4); }
+        .gallery-close { position: absolute; top: 10px; right: 10px; color: #fff; background: none; border: none; font-size: 32px; cursor: pointer; z-index: 10; }
+        .gallery-counter { color: #fff; margin-top: 15px; font-size: 0.9rem; font-weight: bold; }
+
+        /* Toast */
+        #toast {
+            position: fixed; bottom: 80px; left: 50%; transform: translateX(-50%);
+            background: rgba(0,0,0,0.85); color: #fff; padding: 10px 20px;
+            border-radius: 25px; font-size: 0.9rem; display: none; z-index: 1000;
+            pointer-events: none;
+        }
+
+        .thumb-preview-grid { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+        .preview-box { position: relative; width: 65px; height: 65px; border: 1px solid var(--border); border-radius: 4px; padding: 2px; }
+        .preview-box img { width: 100%; height: 100%; object-fit: cover; border-radius: 2px; }
+        .remove-p { position: absolute; top: -8px; right: -8px; background: var(--danger); color: #fff; border-radius: 50%; border: none; width: 22px; height: 22px; font-size: 14px; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 1px 3px rgba(0,0,0,0.3); }
+
+    </style>
+<link rel="icon" type="image/png" href="./favicon.png">
+</head>
+<body>
+
+<nav>
+    <button class="nav-btn active" onclick="switchTab('tab-list')">快速鑑定複製</button>
+    <button class="nav-btn" onclick="switchTab('tab-manage')">管理/新增</button>
+</nav>
+
+<main>
+    <!-- 快速鑑定頁面 -->
+    <section id="tab-list" class="section active">
+        <div class="tools">
+            <input type="text" id="searchInput" class="search-box" placeholder="搜尋學名或備註內容..." oninput="renderList()">
+            <button id="denseToggle" class="toggle-btn" onclick="toggleDense()">密集模式</button>
+        </div>
+        <div id="speciesList" class="species-list">
+            <!-- 動態插入 -->
+        </div>
+    </section>
+
+    <!-- 管理與新增頁面 -->
+    <section id="tab-manage" class="section">
+        <div class="card">
+            <h3 id="formTitle" style="margin: 0 0 15px 0; color: var(--primary);">新增鑑定項目</h3>
+            <form id="itemForm">
+                <input type="hidden" id="editId">
+                <div class="form-group">
+                    <label>學名 (必填)</label>
+                    <input type="text" id="scientificName" placeholder="例如: Eumeta variegata" required>
+                </div>
+                <div class="form-group">
+                    <label>照片 (可多張)</label>
+                    <input type="file" id="fileInput" accept="image/*" multiple style="display: none;" onchange="handleFileSelect(event)">
+                    <button type="button" class="btn btn-outline" style="width: 100%;" onclick="document.getElementById('fileInput').click()">選擇照片檔案</button>
+                    <div id="previewGrid" class="thumb-preview-grid"></div>
+                </div>
+                <div class="form-group">
+                    <label>備註</label>
+                    <textarea id="note" rows="3" placeholder="輸入特徵、環境或細節..."></textarea>
+                </div>
+                <div style="display: flex; gap: 10px;">
+                    <button type="submit" id="saveBtn" class="btn btn-primary" style="flex: 1;">儲存項目</button>
+                    <button type="button" class="btn btn-outline" onclick="resetForm()">取消編輯</button>
+                </div>
+            </form>
+        </div>
+
+        <div class="card">
+            <h3 style="margin: 0 0 15px 0; color: var(--primary);">現有鑑定清單</h3>
+            <div style="overflow-x: auto;">
+                <table class="admin-table">
+                    <thead><tr><th>圖</th><th>學名</th><th style="text-align:right">操作</th></tr></thead>
+                    <tbody id="adminTableBody"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="card">
+            <h3 style="margin: 0 0 15px 0; color: var(--primary);">資料維護與備份</h3>
+            
+            <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 5px;">
+                <button class="btn btn-outline" onclick="exportData()">下載備份檔 (JSON)</button>
+                <button class="btn btn-outline" onclick="document.getElementById('importInput').click()">匯入備份 (合併)</button>
+                <input type="file" id="importInput" accept=".json" style="display:none" onchange="importData(event)">
+                <button class="btn btn-danger" onclick="clearDatabase()">清空資料</button>
+            </div>
+
+            <details class="help-box">
+                <summary>使用說明</summary>
+                <div class="content">
+                    <ul>
+                        <li>下載備份檔 (JSON)：將目前所有鑑定資料與照片打包下載。檔案包含照片故檔案較大屬正常現象。建議定期下載備份以防資料遺失。</li>
+                        <li>匯入備份 (合併)：更換裝置或清除快取後，選取備份檔匯回。採合併模式，若學名與 ID 相同則會覆蓋。</li>
+                        <li>清空資料：僅刪除此瀏覽器儲存的資料，不影響原始照片檔案。執行前請務必先下載備份。</li>
+                    </ul>
+                </div>
+            </details>
+        </div>
+    </section>
+</main>
+
+<!-- Lightbox / Gallery -->
+<dialog id="galleryDialog">
+    <div class="gallery-container">
+        <button class="gallery-close" onclick="closeGallery()">x</button>
+        <img id="galleryImg" class="gallery-img" src="" alt="鑑定圖">
+        <div class="gallery-nav">
+            <button class="nav-circ" onclick="changeGalleryIndex(-1)">&#10094;</button>
+            <button class="nav-circ" onclick="changeGalleryIndex(1)">&#10095;</button>
+        </div>
+        <div id="galleryCounter" class="gallery-counter">1 / 1</div>
+    </div>
+</dialog>
+
+<div id="toast">已複製學名</div>
+
+<script>
+    // --- IndexedDB ---
+    const DB_NAME = 'SpeciesCopierV3';
+    const STORE_NAME = 'species_store';
+    let db;
+
+    async function initDB() {
+        return new Promise((resolve, reject) => {
+            const req = indexedDB.open(DB_NAME, 1);
+            req.onupgradeneeded = (e) => {
+                const db = e.target.result;
+                if (!db.objectStoreNames.contains(STORE_NAME)) {
+                    db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+                }
+            };
+            req.onsuccess = (e) => { db = e.target.result; resolve(); };
+            req.onerror = (e) => reject(e);
+        });
+    }
+
+    async function getAll() {
+        return new Promise((resolve) => {
+            const trans = db.transaction(STORE_NAME, 'readonly');
+            const store = trans.objectStore(STORE_NAME);
+            const req = store.getAll();
+            req.onsuccess = () => resolve(req.result);
+        });
+    }
+
+    async function upsertItem(item) {
+        return new Promise((resolve) => {
+            const trans = db.transaction(STORE_NAME, 'readwrite');
+            trans.objectStore(STORE_NAME).put(item);
+            trans.oncomplete = () => resolve();
+        });
+    }
+
+    async function removeItem(id) {
+        return new Promise((resolve) => {
+            const trans = db.transaction(STORE_NAME, 'readwrite');
+            trans.objectStore(STORE_NAME).delete(id);
+            trans.oncomplete = () => resolve();
+        });
+    }
+
+    // --- State ---
+    let isDense = localStorage.getItem('isDense') === 'true';
+    let currentTempImages = [];
+    let galleryItem = null;
+    let galleryIndex = 0;
+
+    function switchTab(tabId) {
+        document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+        document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+        document.getElementById(tabId).classList.add('active');
+        event.currentTarget.classList.add('active');
+        if (tabId === 'tab-list') renderList();
+        if (tabId === 'tab-manage') renderAdmin();
+    }
+
+    function toggleDense() {
+        isDense = !isDense;
+        localStorage.setItem('isDense', isDense);
+        renderList();
+    }
+
+    function showToast(msg) {
+        const t = document.getElementById('toast');
+        t.innerText = msg;
+        t.style.display = 'block';
+        setTimeout(() => t.style.display = 'none', 1500);
+    }
+
+    // --- Files ---
+    async function handleFileSelect(e) {
+        const files = Array.from(e.target.files);
+        for (const file of files) {
+            const dataUrl = await fileToDataUrl(file);
+            currentTempImages.push({ name: file.name, dataUrl });
+        }
+        renderPreviews();
+    }
+
+    function fileToDataUrl(file) {
+        return new Promise(r => {
+            const reader = new FileReader();
+            reader.onload = (e) => r(e.target.result);
+            reader.readAsDataURL(file);
+        });
+    }
+
+    function renderPreviews() {
+        const grid = document.getElementById('previewGrid');
+        grid.innerHTML = currentTempImages.map((img, i) => `
+            <div class="preview-box">
+                <img src="${img.dataUrl}">
+                <button type="button" class="remove-p" onclick="removeTempImg(${i})">x</button>
+            </div>
+        `).join('');
+    }
+    function removeTempImg(i) { currentTempImages.splice(i, 1); renderPreviews(); }
+
+    // --- UI Render ---
+    async function renderList() {
+        const items = await getAll();
+        const search = document.getElementById('searchInput').value.toLowerCase();
+        const container = document.getElementById('speciesList');
+        
+        container.className = 'species-list' + (isDense ? ' dense-mode' : '');
+        document.getElementById('denseToggle').classList.toggle('active', isDense);
+
+        const filtered = items
+            .filter(i => i.scientificName.toLowerCase().includes(search) || (i.note && i.note.toLowerCase().includes(search)))
+            .sort((a,b) => b.createdAt - a.createdAt);
+
+        if (filtered.length === 0) {
+            container.innerHTML = `<div style="text-align:center; color:#999; padding:40px; grid-column:1/-1; font-size:0.9rem;">查無相關鑑定項目。</div>`;
+            return;
+        }
+
+        container.innerHTML = filtered.map(item => `
+            <div class="item-card">
+                <div class="card-body">
+                    <div class="thumb-container">
+                        <img class="item-thumb" src="${item.images[0].dataUrl}" onclick="openGallery('${item.id}')">
+                        ${item.images.length > 1 ? `<span class="img-count">1/${item.images.length}</span>` : ''}
+                    </div>
+                    <div class="item-info">
+                        <p class="sci-name" onclick="copyText('${item.scientificName}')">${item.scientificName}</p>
+                        ${item.note ? `<p class="note-preview" onclick="this.classList.toggle('expanded')">${item.note}</p>` : ''}
+                    </div>
+                </div>
+                <button class="copy-btn" onclick="copyText('${item.scientificName}')">
+                    複製學名
+                </button>
+            </div>
+        `).join('');
+    }
+
+    async function renderAdmin() {
+        const items = await getAll();
+        const tbody = document.getElementById('adminTableBody');
+        tbody.innerHTML = items.sort((a,b) => b.createdAt - a.createdAt).map(i => `
+            <tr>
+                <td><img src="${i.images[0].dataUrl}" onclick="openGallery('${i.id}')" style="cursor:pointer"></td>
+                <td style="font-style:italic; font-weight:bold; color:#1a237e">${i.scientificName}</td>
+                <td style="text-align:right; white-space:nowrap">
+                    <button class="btn btn-outline" style="padding:5px 10px; font-size:0.8rem;" onclick="editItem('${i.id}')">編輯</button>
+                    <button class="btn btn-danger" style="padding:5px 10px; font-size:0.8rem; margin-left:5px;" onclick="deleteItem('${i.id}')">刪除</button>
+                </td>
+            </tr>
+        `).join('');
+    }
+
+    // --- Actions ---
+    document.getElementById('itemForm').onsubmit = async (e) => {
+        e.preventDefault();
+        const sci = document.getElementById('scientificName').value.trim();
+        const note = document.getElementById('note').value.trim();
+        const editId = document.getElementById('editId').value;
+
+        if (!sci) return alert('請輸入學名。');
+        if (currentTempImages.length === 0) return alert('請上傳照片。');
+
+        const item = {
+            id: editId || 'sp-' + Date.now(),
+            scientificName: sci,
+            note: note,
+            createdAt: editId ? parseInt(editId.split('-')[1]) : Date.now(),
+            images: [...currentTempImages]
+        };
+
+        await upsertItem(item);
+        showToast(editId ? '已更新項目' : '已新增項目');
+        resetForm();
+        renderAdmin();
+    };
+
+    // 支援輸入框按下 Enter 儲存
+    document.querySelectorAll('#itemForm input, #itemForm textarea').forEach(el => {
+        el.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                if (e.target.tagName === 'TEXTAREA') return; // Textarea 換行
+                e.preventDefault();
+                document.getElementById('saveBtn').click();
+            }
+        });
+    });
+
+    function resetForm() {
+        document.getElementById('itemForm').reset();
+        document.getElementById('editId').value = '';
+        document.getElementById('formTitle').innerText = '新增鑑定項目';
+        document.getElementById('saveBtn').innerText = '儲存項目';
+        currentTempImages = [];
+        renderPreviews();
+    }
+
+    async function editItem(id) {
+        const items = await getAll();
+        const item = items.find(i => i.id === id);
+        if (!item) return;
+
+        document.getElementById('editId').value = item.id;
+        document.getElementById('scientificName').value = item.scientificName;
+        document.getElementById('note').value = item.note || '';
+        document.getElementById('formTitle').innerText = '編輯鑑定項目';
+        document.getElementById('saveBtn').innerText = '儲存更新';
+        currentTempImages = [...item.images];
+        renderPreviews();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    async function deleteItem(id) {
+        if (confirm('確定要刪除這筆鑑定項目嗎？')) {
+            await removeItem(id);
+            renderAdmin();
+        }
+    }
+
+    // --- Gallery ---
+    async function openGallery(id) {
+        const items = await getAll();
+        galleryItem = items.find(i => i.id === id);
+        if (!galleryItem) return;
+        galleryIndex = 0;
+        updateGalleryUI();
+        document.getElementById('galleryDialog').showModal();
+    }
+
+    function updateGalleryUI() {
+        const img = document.getElementById('galleryImg');
+        const counter = document.getElementById('galleryCounter');
+        img.src = galleryItem.images[galleryIndex].dataUrl;
+        counter.innerText = `${galleryIndex + 1} / ${galleryItem.images.length}`;
+    }
+
+    function changeGalleryIndex(delta) {
+        if (!galleryItem) return;
+        galleryIndex = (galleryIndex + delta + galleryItem.images.length) % galleryItem.images.length;
+        updateGalleryUI();
+    }
+
+    function closeGallery() {
+        document.getElementById('galleryDialog').close();
+        galleryItem = null;
+    }
+
+    // --- Clipboard ---
+    function copyText(text) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(() => {
+                showToast('已複製學名: ' + text);
+            }).catch(() => fallbackCopy(text));
+        } else {
+            fallbackCopy(text);
+        }
+    }
+
+    function fallbackCopy(text) {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+            document.execCommand('copy');
+            showToast('已複製學名: ' + text);
+        } catch (err) {}
+        document.body.removeChild(ta);
+    }
+
+    // --- Backup ---
+    async function exportData() {
+        const items = await getAll();
+        if (items.length === 0) return alert('目前無資料可匯出。');
+        const dataStr = JSON.stringify(items, null, 2);
+        const blob = new Blob([dataStr], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `鑑定備份_${new Date().toISOString().split('T')[0]}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+    }
+
+    async function importData(e) {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = async (event) => {
+            try {
+                const items = JSON.parse(event.target.result);
+                if (!Array.isArray(items)) throw new Error('格式不正確');
+                if (confirm(`即將匯入 ${items.length} 筆項目。重複學名的舊資料將被覆蓋。確定匯入？`)) {
+                    for (const item of items) {
+                        if (item.id && item.scientificName && item.images) {
+                            await upsertItem(item);
+                        }
+                    }
+                    showToast('匯入完成');
+                    renderAdmin();
+                    renderList();
+                }
+            } catch (err) {
+                alert('匯入失敗：檔案內容格式不正確。');
+            }
+        };
+        reader.readAsText(file);
+        e.target.value = '';
+    }
+
+    async function clearDatabase() {
+        if (confirm('注意：即將清空此所有鑑定清單與照片！\n此操作無法復原，請確認您已備份。確定清空？')) {
+            if (confirm('最後確認：真的要清空所有資料嗎？')) {
+                const trans = db.transaction(STORE_NAME, 'readwrite');
+                trans.objectStore(STORE_NAME).clear();
+                trans.oncomplete = () => {
+                    showToast('已清空資料');
+                    renderAdmin();
+                    renderList();
+                };
+            }
+        }
+    }
+
+    // Init
+    initDB().then(() => {
+        renderList();
+        renderAdmin();
+    });
+
+    window.addEventListener('keydown', (e) => {
+        if (!galleryItem) return;
+        if (e.key === 'ArrowRight') changeGalleryIndex(1);
+        if (e.key === 'ArrowLeft') changeGalleryIndex(-1);
+        if (e.key === 'Escape') closeGallery();
+    });
+</script>
+
+<script type="module" src="/index.tsx"></script>
+</body>
+</html>
